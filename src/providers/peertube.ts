@@ -12,7 +12,11 @@ import type {
 } from "../../shared/peertube-policy.mjs";
 import type { Video } from "../data";
 
-export type Stream = { url: string; kind: "mp4" | "hls"; label: string };
+export type Stream = {
+  url: string;
+  kind: "mp4" | "webm" | "hls";
+  label: string;
+};
 export type RemotePage = {
   videos: Video[];
   total: number;
@@ -225,7 +229,8 @@ export async function fetchPeerTubePage(
   );
 }
 export async function resolvePeerTube(video: Video, signal?: AbortSignal) {
-  if (!video.source) throw new Error("This is not a PeerTube video.");
+  if (video.source?.kind !== "peertube")
+    throw new Error("This is not a PeerTube video.");
   const { instance, uuid } = video.source;
   return normalizePlayback(
     await peerTubeRequest(

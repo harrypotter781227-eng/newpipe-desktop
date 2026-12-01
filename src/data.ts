@@ -2,7 +2,9 @@ import type { InstanceId } from "../shared/peertube-policy.mjs";
 import { publicHttpsUrl } from "../shared/peertube-policy.mjs";
 
 export type Video = {
-  source?: { kind: "peertube"; instance: InstanceId; uuid: string };
+  source?:
+    | { kind: "peertube"; instance: InstanceId; uuid: string }
+    | { kind: "youtube"; videoId: string };
   channelId?: string;
   id: string;
   title: string;

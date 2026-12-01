@@ -5,8 +5,9 @@ import {
 } from "../shared/peertube-policy.mjs";
 import type { InstanceId } from "../shared/peertube-policy.mjs";
 import type { Video } from "./data";
+import { YOUTUBE_ID, youtubeMediaUrl } from "../shared/youtube-policy.mjs";
 export type SourcePreferences = {
-  provider: "demo" | "peertube";
+  provider: "demo" | "peertube" | "youtube";
   instance: InstanceId;
 };
 export function isSourcePreferences(
@@ -15,7 +16,7 @@ export function isSourcePreferences(
   if (!value || typeof value !== "object") return false;
   const v = value as SourcePreferences;
   return (
-    ["demo", "peertube"].includes(v.provider) &&
+    ["demo", "peertube", "youtube"].includes(v.provider) &&
     PEERTUBE_INSTANCES.some((i) => i.id === v.instance)
   );
 }
@@ -23,6 +24,26 @@ export function isRemoteCatalog(value: unknown): value is Video[] {
   return (
     Array.isArray(value) &&
     value.every((v) => {
+      if (v?.source?.kind === "youtube") {
+        return (
+          typeof v.source.videoId === "string" &&
+          YOUTUBE_ID.test(v.source.videoId) &&
+          v.id === `youtube:${v.source.videoId}` &&
+          [
+            "title",
+            "channel",
+            "initials",
+            "duration",
+            "views",
+            "age",
+            "category",
+            "channelId",
+          ].every((k) => typeof v[k] === "string" && v[k].length <= 500) &&
+          v.channelId.startsWith("youtube:") &&
+          v.color === "#b96f5e" &&
+          !!youtubeMediaUrl(v.image, "thumbnail")
+        );
+      }
       if (
         !v ||
         typeof v !== "object" ||

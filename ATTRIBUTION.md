@@ -10,7 +10,7 @@ This independent interface was written from scratch, referencing the features an
 
 ## Preview photographs
 
-The following photographs were retrieved using image search for this visual prototype and compressed to WebP. The source URLs below identify the retrieved references, not a grant of redistribution rights. Replace imagery or obtain and verify appropriate licenses before any public or commercial distribution. In the offline demo source, creator/channel names, view counts, titles, and other feed metadata are illustrative; they are not live results, endorsements, or links to actual videos. This statement does not apply to records fetched from the live PeerTube source.
+The following photographs were retrieved using image search for this visual prototype and compressed to WebP. The source URLs below identify the retrieved references, not a grant of redistribution rights. Replace imagery or obtain and verify appropriate licenses before any public or commercial distribution. In the offline demo source, creator/channel names, view counts, titles, and other feed metadata are illustrative; they are not live results, endorsements, or links to actual videos. This statement does not apply to records fetched from live sources.
 
 | Local image       | Retrieved source                                                                                                                                                                        |
 | ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -30,3 +30,9 @@ Fonts: DM Sans and Manrope via Fontsource (SIL Open Font License). Icons: Lucide
 The provider was implemented against the public [PeerTube OpenAPI specification](https://github.com/Chocobozzz/PeerTube/blob/develop/support/doc/api/openapi.yaml). No PeerTube application code is bundled. TILvids and Framatube are independent third-party services, not sponsors or operators of this app. Live video metadata, thumbnails, and content remain subject to their creators' rights and licenses; displaying a record is not a license to redistribute its content.
 
 HLS playback uses [hls.js](https://github.com/video-dev/hls.js), distributed under the Apache License 2.0. Its package license/notices are included in the dependency distribution. No WebTorrent or other P2P client is used.
+
+## Optional YouTube extraction tools
+
+YouTube integration references the documented CLI/JSON behavior of [yt-dlp](https://github.com/yt-dlp/yt-dlp) and the [Deno](https://github.com/denoland/deno) JavaScript runtime. No yt-dlp, EJS, Deno, NewPipeExtractor, or YouTube application code/binaries are bundled by this project. Users obtain and explicitly approve tools separately. These upstream projects/services are not sponsors and do not endorse this app.
+
+yt-dlp source is distributed under the Unlicense with component exceptions; its official bundled executables may have different combined license terms, including GPLv3+ components. Consult the exact release's [license and third-party notices](https://github.com/yt-dlp/yt-dlp#license). Deno is MIT-licensed with third-party notices; consult the selected release's [license](https://github.com/denoland/deno/blob/main/LICENSE.md). The app's GPL does not replace upstream licenses or the rights/licenses of YouTube creators. Search metadata/thumbnails and playback do not grant content redistribution rights.

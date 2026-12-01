@@ -2,10 +2,9 @@ import { useEffect, useState } from "react";
 import type { RefObject } from "react";
 import type Hls from "hls.js";
 import { LoaderCircle, Radio, RotateCcw, ShieldCheck } from "lucide-react";
-import { getInstance } from "../../shared/peertube-policy.mjs";
+import { mediaSourceName, resolveMedia } from "../providers/media";
 import { image, sampleUrl } from "../data";
 import type { Video } from "../data";
-import { resolvePeerTube } from "../providers/peertube";
 import type { Playback } from "../providers/peertube";
 
 type Props = {
@@ -38,7 +37,7 @@ export default function PlaybackVideo({
     setError("");
     setQuality(0);
     if (video.source) {
-      void resolvePeerTube(video, abort.signal)
+      void resolveMedia(video, abort.signal)
         .then((data) => {
           if (!abort.signal.aborted) setResolved({ id: video.id, data });
         })
@@ -113,8 +112,8 @@ export default function PlaybackVideo({
             src={
               !remote
                 ? sampleUrl
-                : stream?.kind === "mp4"
-                  ? stream.url
+                : stream?.kind !== "hls"
+                  ? stream?.url
                   : undefined
             }
             onPlay={onPlay}
@@ -137,10 +136,7 @@ export default function PlaybackVideo({
           <div className="stream-status" role="status">
             <LoaderCircle className="spinning" size={27} />
             <strong>Finding your stream…</strong>
-            <span>
-              Connecting directly to{" "}
-              {video.source && getInstance(video.source.instance).name}
-            </span>
+            <span>Connecting directly to {mediaSourceName(video)}</span>
           </div>
         )}
         {error && (
@@ -162,7 +158,11 @@ export default function PlaybackVideo({
         )}
         {!loading && !error && (
           <span className="sample-label">
-            {remote ? "PEERTUBE · DIRECT STREAM" : "DEMO PLAYBACK"}
+            {remote
+              ? video.source?.kind === "youtube"
+                ? "YOUTUBE · EXTRACTED STREAM"
+                : "PEERTUBE · DIRECT STREAM"
+              : "DEMO PLAYBACK"}
           </span>
         )}
       </div>
@@ -171,8 +171,10 @@ export default function PlaybackVideo({
           <div className="stream-toolbar">
             <span>
               <Radio size={13} />
-              {video.source && getInstance(video.source.instance).name} · No P2P
-              sharing
+              {mediaSourceName(video)} ·{" "}
+              {video.source?.kind === "youtube"
+                ? "External extractor"
+                : "No P2P sharing"}
             </span>
             {playback && (
               <label>
