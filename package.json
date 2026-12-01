@@ -57,7 +57,11 @@
     "files": [
       "dist/**/*",
       "electron/**/*",
-      "shared/**/*"
+      "shared/**/*",
+      "LICENSE",
+      "ATTRIBUTION.md",
+      "README.md",
+      "docs/LIVE_TESTING.md"
     ],
     "win": {
       "target": "nsis",
