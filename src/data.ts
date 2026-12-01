@@ -1,4 +1,9 @@
+import type { InstanceId } from "../shared/peertube-policy.mjs";
+import { publicHttpsUrl } from "../shared/peertube-policy.mjs";
+
 export type Video = {
+  source?: { kind: "peertube"; instance: InstanceId; uuid: string };
+  channelId?: string;
   id: string;
   title: string;
   channel: string;
@@ -145,5 +150,6 @@ export const channels = [
   },
 ];
 export const image = (name: string) =>
-  `${import.meta.env.BASE_URL}images/${name}.webp`;
+  publicHttpsUrl(name) ||
+  `${import.meta.env.BASE_URL}images/${/^[a-z]+$/.test(name) ? name : "forest"}.webp`;
 export const sampleUrl = `${import.meta.env.BASE_URL}sample.mp4`;

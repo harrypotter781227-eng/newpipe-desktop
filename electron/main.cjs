@@ -57,7 +57,23 @@ function createWindow() {
   });
   void mainWindow.loadURL(rendererUrl);
 }
-app.whenReady().then(() => {
+app.whenReady().then(async () => {
+  const { requestPeerTube } = await import("./peertube.mjs");
+  ipcMain.handle("media:peertube", (event, request) => {
+    if (
+      !mainWindow ||
+      event.sender !== mainWindow.webContents ||
+      event.senderFrame !== mainWindow.webContents.mainFrame ||
+      event.senderFrame.url !== rendererUrl
+    ) {
+      return {
+        ok: false,
+        error:
+          "Media requests are only available to the main application window.",
+      };
+    }
+    return requestPeerTube(request);
+  });
   session.defaultSession.setPermissionRequestHandler(
     (_contents, _permission, callback) => callback(false),
   );
@@ -68,7 +84,7 @@ app.whenReady().then(() => {
         responseHeaders: {
           ...details.responseHeaders,
           "Content-Security-Policy": [
-            "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; media-src 'self' blob:; connect-src 'none'; object-src 'none'; base-uri 'none'; frame-src 'none'",
+            "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; font-src 'self'; media-src 'self' blob: https:; connect-src https:; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; frame-src 'none'",
           ],
         },
       }),

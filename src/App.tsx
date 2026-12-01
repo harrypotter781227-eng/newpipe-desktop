@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
 import {
   ArrowDownToLine,
@@ -6,19 +6,19 @@ import {
   AudioLines,
   Bell,
   Check,
-  CheckCheck,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
   Clock3,
   Compass,
   Download,
-  Ellipsis,
   ExternalLink,
   Flame,
-  FolderPlus,
   Headphones,
   Heart,
+  Radio,
+  RotateCcw,
+  LoaderCircle,
   History,
   ListMusic,
   ListPlus,
@@ -42,6 +42,14 @@ import {
 } from "lucide-react";
 import { categories, channels, image, sampleUrl, videos } from "./data";
 import type { Video } from "./data";
+import { PEERTUBE_INSTANCES, getInstance } from "../shared/peertube-policy.mjs";
+import { channelKey } from "./providers/peertube";
+import { usePeerTubeFeed } from "./hooks/usePeerTubeFeed";
+import { isRemoteCatalog, isSourcePreferences, mergeCatalog } from "./library";
+import type { SourcePreferences } from "./library";
+import PlaybackVideo from "./components/PlaybackVideo";
+import Avatar from "./components/Avatar";
+import VideoCard from "./components/VideoCard";
 import "./styles.css";
 
 type Playlist = { id: string; name: string; ids: string[] };
@@ -51,11 +59,24 @@ const curated: Playlist = {
   name: "The slow lane",
   ids: ["forest", "desk", "mountains", "architecture", "alps", "japan"],
 };
-function useStored<T>(key: string, initial: T) {
+function useStored<T>(
+  key: string,
+  initial: T,
+  validate?: (value: unknown) => value is T,
+) {
   const [value, setValue] = useState<T>(() => {
     try {
       const raw = localStorage.getItem(key);
-      return raw ? (JSON.parse(raw) as T) : initial;
+      if (!raw) return initial;
+      const parsed: unknown = JSON.parse(raw);
+      if (validate) return validate(parsed) ? parsed : initial;
+      return (
+        Array.isArray(initial)
+          ? Array.isArray(parsed)
+          : parsed !== null && typeof parsed === typeof initial
+      )
+        ? (parsed as T)
+        : initial;
     } catch {
       return initial;
     }
@@ -89,6 +110,7 @@ function Modal({
   wide?: boolean;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
+  const titleId = useId();
   useEffect(() => {
     const dialog = ref.current;
     dialog?.showModal();
@@ -97,6 +119,7 @@ function Modal({
   return (
     <dialog
       ref={ref}
+      aria-labelledby={titleId}
       className={`modal ${wide ? "wide" : ""}`}
       onCancel={close}
       onClick={(e) => {
@@ -104,7 +127,7 @@ function Modal({
       }}
     >
       <div className="modal-heading">
-        <h2>{title}</h2>
+        <h2 id={titleId}>{title}</h2>
         <button
           className="icon-button"
           aria-label="Close dialog"
@@ -117,34 +140,52 @@ function Modal({
     </dialog>
   );
 }
-function Avatar({
-  initials,
-  color,
-  size = "",
-}: {
-  initials: string;
-  color: string;
-  size?: string;
-}) {
-  return (
-    <span className={`avatar ${size}`} style={{ background: color }}>
-      {initials}
-    </span>
-  );
-}
-
-declare global {
-  interface Window {
-    desktop?: { windowAction: (action: string) => void };
-  }
-}
-
 export default function App() {
   const [trail, setTrail] = useState({ pages: ["Discover"], index: 0 });
   const page = trail.pages[trail.index];
+  const [source, setSource] = useStored<SourcePreferences>(
+    "np:source",
+    { provider: "demo", instance: "tilvids" },
+    isSourcePreferences,
+  );
+  const [catalog, setCatalog] = useStored<Video[]>(
+    "np:catalog",
+    [],
+    isRemoteCatalog,
+  );
+  const liveBrowsing =
+    source.provider === "peertube" &&
+    ["Discover", "Trending", "Search"].includes(page);
   const [category, setCategory] = useState("All");
   const [input, setInput] = useState("");
   const [query, setQuery] = useState("");
+  const liveFeed = usePeerTubeFeed(
+    liveBrowsing,
+    source.instance,
+    page === "Search" ? "search" : page === "Trending" ? "trending" : "browse",
+    query,
+  );
+  const allVideos = [
+    ...new Map(
+      [...videos, ...catalog, ...liveFeed.videos].map((v) => [v.id, v]),
+    ).values(),
+  ];
+  const channelEntries = [
+    ...new Map(
+      [
+        ...channels.map((c) => ({ ...c, key: c.name })),
+        ...allVideos
+          .filter((v) => v.source)
+          .map((v) => ({
+            name: v.channel,
+            key: channelKey(v),
+            initials: v.initials,
+            color: v.color,
+            detail: `${getInstance(v.source!.instance).name} · Previously discovered`,
+          })),
+      ].map((c) => [c.key, c]),
+    ).values(),
+  ];
   const [saved, setSaved] = useStored<string[]>("np:saved", [
     "forest",
     "mountains",
@@ -167,6 +208,23 @@ export default function App() {
   const [activePlaylist, setActivePlaylist] = useState(curated.id);
   const [player, setPlayer] = useState<Video | null>(null);
   const [queue, setQueue] = useState<string[]>([]);
+  const pinnedIds = () =>
+    new Set([
+      ...saved,
+      ...history,
+      ...playlists.flatMap((p) => p.ids),
+      ...queue,
+    ]);
+  useEffect(() => {
+    if (liveFeed.videos.length)
+      setCatalog((previous) =>
+        mergeCatalog(previous, liveFeed.videos, pinnedIds()),
+      );
+  }, [liveFeed.videos]);
+  const remember = (video: Video) => {
+    if (video.source)
+      setCatalog((previous) => mergeCatalog(previous, [video], pinnedIds()));
+  };
   const [settings, setSettings] = useState(false);
   const [about, setAbout] = useState(false);
   const [newPlaylist, setNewPlaylist] = useState(false);
@@ -230,12 +288,22 @@ export default function App() {
       .querySelector(".main-scroll")
       ?.scrollTo({ top: 0, behavior: "smooth" });
   };
+  const chooseSource = (provider: SourcePreferences["provider"]) => {
+    setSource((current) => ({ ...current, provider }));
+    setInput("");
+    setQuery("");
+    navigate("Discover");
+  };
   const play = (video: Video) => {
+    remember(video);
     setPlayer(video);
-    setHistory((h) => [video.id, ...h.filter((id) => id !== video.id)]);
+    setHistory((h) =>
+      [video.id, ...h.filter((id) => id !== video.id)].slice(0, 200),
+    );
     setMenu(null);
   };
   const toggleSave = (video: Video) => {
+    remember(video);
     const exists = saved.includes(video.id);
     setSaved((s) =>
       exists ? s.filter((id) => id !== video.id) : [...s, video.id],
@@ -244,11 +312,19 @@ export default function App() {
     setMenu(null);
   };
   const enqueue = (video: Video) => {
+    remember(video);
     setQueue((q) => [...q, video.id]);
     notify("Added to your playback queue");
     setMenu(null);
   };
   const downloadSample = (video: Video) => {
+    if (video.source) {
+      notify(
+        "PeerTube downloads are not implemented yet. No sample will be downloaded.",
+      );
+      setMenu(null);
+      return;
+    }
     const a = document.createElement("a");
     a.href = sampleUrl;
     a.download = "newpipe-demo-big-buck-bunny.mp4";
@@ -274,18 +350,22 @@ export default function App() {
       : [];
   const channelResults =
     page === "Search" && category === "All"
-      ? channels.filter((c) =>
+      ? channelEntries.filter((c) =>
           c.name.toLowerCase().includes(query.toLowerCase()),
         )
       : [];
-  let feed = [...videos];
-  if (page === "Trending")
+  let feed = ["Discover", "Trending", "Search"].includes(page)
+    ? liveBrowsing
+      ? [...liveFeed.videos]
+      : [...videos]
+    : [...allVideos];
+  if (page === "Trending" && !liveBrowsing)
     feed.sort(
       (a, b) =>
         parseFloat(b.views) * (b.views.includes("M") ? 1000 : 1) -
         parseFloat(a.views) * (a.views.includes("M") ? 1000 : 1),
     );
-  if (page === "Search")
+  if (page === "Search" && !liveBrowsing)
     feed = feed.filter((v) =>
       `${v.title} ${v.channel} ${v.category}`
         .toLowerCase()
@@ -294,13 +374,18 @@ export default function App() {
   if (page === "Watch later") feed = feed.filter((v) => saved.includes(v.id));
   if (page === "History")
     feed = history
-      .map((id) => videos.find((v) => v.id === id))
+      .map((id) => allVideos.find((v) => v.id === id))
       .filter((v): v is Video => !!v);
   if (page === "Downloads") feed = feed.filter((v) => downloads.includes(v.id));
   if (page === "Subscriptions")
-    feed = feed.filter((v) => subscriptions.includes(v.channel));
+    feed = feed.filter((v) => subscriptions.includes(channelKey(v)));
   if (page === "Playlist")
-    feed = feed.filter((v) => selectedPlaylist?.ids.includes(v.id));
+    feed = (selectedPlaylist?.ids || [])
+      .map((id) => allVideos.find((v) => v.id === id))
+      .filter((v): v is Video => !!v);
+  const visibleCategories = liveBrowsing
+    ? ["All", ...new Set(feed.map((v) => v.category))]
+    : [...new Set([...categories, ...feed.map((v) => v.category)])];
   if (category !== "All") feed = feed.filter((v) => v.category === category);
   const isDiscover = page === "Discover";
   const title =
@@ -310,7 +395,9 @@ export default function App() {
         ? selectedPlaylist?.name || "Playlist"
         : page;
   const subtitles: Record<string, string> = {
-    Discover: "Follow your curiosity. Find your next favorite.",
+    Discover: liveBrowsing
+      ? `Independent videos, directly from ${getInstance(source.instance).name}.`
+      : "Follow your curiosity. Find your next favorite.",
     Trending: "A little of what the world is watching.",
     Subscriptions: "Good things, from the creators you choose.",
     "Watch later": "For when you have a little more time.",
@@ -318,7 +405,9 @@ export default function App() {
     Downloads: "Your downloaded demo clips, all in one place.",
     Playlists: "Little collections. Endless possibilities.",
     Playlist: `${feed.length} videos · A collection for you`,
-    Search: `${feed.length} videos in the offline demo library`,
+    Search: liveBrowsing
+      ? `${liveFeed.total} results on ${getInstance(source.instance).name}`
+      : `${feed.length} videos in your offline library`,
   };
   const navItems = [
     { name: "Discover", icon: Compass },
@@ -331,76 +420,6 @@ export default function App() {
     { name: "Watch later", icon: Clock3 },
     { name: "Playlists", icon: ListMusic },
   ];
-  function VideoCard({ video }: { video: Video }) {
-    const isSaved = saved.includes(video.id);
-    return (
-      <article className="video-card">
-        <button
-          className="thumbnail"
-          onClick={() => play(video)}
-          aria-label={`Play ${video.title}`}
-        >
-          <img src={image(video.image)} alt="" loading="lazy" />
-          <span className="thumbnail-shade" />
-          <span className="hover-play">
-            <Play size={24} fill="currentColor" />
-          </span>
-          <span className="duration">{video.duration}</span>
-          {page === "History" && <span className="history-progress" />}
-        </button>
-        <div className="video-info">
-          <Avatar initials={video.initials} color={video.color} />
-          <div className="video-copy">
-            <button className="video-title" onClick={() => play(video)}>
-              {video.title}
-            </button>
-            <div className="channel-name">
-              {video.channel}
-              <CheckCheck size={12} />
-            </div>
-            <div className="video-meta">
-              {video.views} views <span>·</span> {video.age}
-            </div>
-          </div>
-          <div className="card-menu-wrap">
-            <button
-              className="icon-button card-more"
-              aria-label={`More options for ${video.title}`}
-              aria-expanded={menu === video.id}
-              onClick={() => setMenu(menu === video.id ? null : video.id)}
-            >
-              <Ellipsis size={19} />
-            </button>
-            {menu === video.id && (
-              <div className="dropdown card-dropdown">
-                <button onClick={() => toggleSave(video)}>
-                  {isSaved ? <Check size={16} /> : <Clock3 size={16} />}
-                  {isSaved ? "Remove from Watch later" : "Watch later"}
-                </button>
-                <button onClick={() => enqueue(video)}>
-                  <ListPlus size={16} />
-                  Add to queue
-                </button>
-                <button
-                  onClick={() => {
-                    setAddToPlaylist(video);
-                    setMenu(null);
-                  }}
-                >
-                  <FolderPlus size={16} />
-                  Save to playlist
-                </button>
-                <button onClick={() => downloadSample(video)}>
-                  <Download size={16} />
-                  Download demo clip
-                </button>
-              </div>
-            )}
-          </div>
-        </div>
-      </article>
-    );
-  }
   return (
     <div className={`app ${prefs.compact ? "compact" : ""}`}>
       <div className="titlebar">
@@ -608,38 +627,59 @@ export default function App() {
             <div className="popover-anchor">
               <button
                 className="service-button"
+                aria-label="Media source"
                 onClick={() =>
                   setPopover(popover === "services" ? null : "services")
                 }
                 aria-expanded={popover === "services"}
               >
-                <span className="youtube-icon">
-                  <Play size={11} fill="currentColor" />
-                </span>
-                YouTube
+                {source.provider === "demo" ? (
+                  <span className="youtube-icon">
+                    <Play size={11} fill="currentColor" />
+                  </span>
+                ) : (
+                  <span className="peertube-icon">
+                    <Play size={12} fill="currentColor" />
+                  </span>
+                )}
+                {source.provider === "demo" ? "YouTube" : "PeerTube"}
                 <ChevronDown size={13} />
               </button>
               {popover === "services" && (
                 <div className="dropdown service-dropdown">
                   <span className="dropdown-label">MEDIA SOURCE</span>
-                  <button
-                    onClick={() => {
-                      setPopover(null);
-                      notify(
-                        "You’re browsing the YouTube-inspired demo library",
-                      );
-                    }}
-                  >
+                  <button onClick={() => chooseSource("demo")}>
                     <span className="youtube-icon">
                       <Play size={10} fill="currentColor" />
                     </span>
-                    YouTube <Check size={15} />
+                    <span>
+                      YouTube<small>Offline demo</small>
+                    </span>
+                    {source.provider === "demo" && <Check size={15} />}
+                  </button>
+                  <button onClick={() => chooseSource("peertube")}>
+                    <span className="peertube-icon">
+                      <Play size={11} fill="currentColor" />
+                    </span>
+                    <span>
+                      PeerTube
+                      <small>Live · {getInstance(source.instance).name}</small>
+                    </span>
+                    {source.provider === "peertube" && <Check size={15} />}
                   </button>
                   <p>
-                    Offline demo library.
-                    <br />
-                    Live services are not connected yet.
+                    PeerTube connects to a public instance. Your searches and IP
+                    address are visible to that server.
                   </p>
+                  <button
+                    onClick={() => {
+                      setSettings(true);
+                      setPopover(null);
+                    }}
+                  >
+                    <Settings2 size={15} />
+                    Source settings
+                  </button>
                 </div>
               )}
             </div>
@@ -662,7 +702,7 @@ export default function App() {
                   <ShieldCheck size={28} />
                   <h3>A quieter kind of inbox.</h3>
                   <p>You’re all caught up. No distractions here.</p>
-                  <small>This is an offline community preview.</small>
+                  <small>Independent community preview · Local library</small>
                   <button
                     className="mobile-settings-link"
                     onClick={() => {
@@ -694,13 +734,21 @@ export default function App() {
               </div>
               <div
                 className="demo-badge"
-                title="Sample content. Live service extraction is not connected."
+                title={
+                  source.provider === "demo"
+                    ? "Illustrative offline catalog. Switch the media source for live PeerTube videos."
+                    : "Your chosen PeerTube instance receives your searches and playback requests."
+                }
               >
                 <span />
-                Offline demo
+                {!["Discover", "Trending", "Search"].includes(page)
+                  ? "Local library"
+                  : source.provider === "demo"
+                    ? "Offline demo"
+                    : `PeerTube · ${getInstance(source.instance).name}`}
               </div>
             </div>
-            {isDiscover && (
+            {isDiscover && source.provider === "demo" && (
               <section
                 className="featured-grid"
                 aria-label="Featured collections"
@@ -856,7 +904,7 @@ export default function App() {
                         {p.ids.length ? (
                           <img
                             src={image(
-                              videos.find((v) => v.id === p.ids[0])?.image ||
+                              allVideos.find((v) => v.id === p.ids[0])?.image ||
                                 "forest",
                             )}
                             alt=""
@@ -904,10 +952,10 @@ export default function App() {
                     className="channel-section"
                     aria-label="Manage subscriptions"
                   >
-                    {channels.map((channel) => {
-                      const subscribed = subscriptions.includes(channel.name);
+                    {channelEntries.map((channel) => {
+                      const subscribed = subscriptions.includes(channel.key);
                       return (
-                        <article className="channel-card" key={channel.name}>
+                        <article className="channel-card" key={channel.key}>
                           <Avatar
                             initials={channel.initials}
                             color={channel.color}
@@ -924,8 +972,8 @@ export default function App() {
                             onClick={() =>
                               setSubscriptions((s) =>
                                 subscribed
-                                  ? s.filter((n) => n !== channel.name)
-                                  : [...s, channel.name],
+                                  ? s.filter((n) => n !== channel.key)
+                                  : [...s, channel.key],
                               )
                             }
                           >
@@ -941,27 +989,38 @@ export default function App() {
                     })}
                   </section>
                 )}
-                <section className="feed-section">
+                <section
+                  className="feed-section"
+                  aria-busy={liveBrowsing && liveFeed.loading}
+                >
                   <div className="section-heading">
                     <div>
                       <h2>
                         {isDiscover
                           ? "Made for your curiosity"
                           : page === "Subscriptions"
-                            ? "Fresh from your favorites"
+                            ? catalog.length
+                              ? "From your local subscriptions"
+                              : "Fresh from your favorites"
                             : page === "Playlist"
                               ? "In this collection"
                               : page === "Trending"
                                 ? "Worth a watch"
                                 : page === "Search"
-                                  ? "From the demo library"
+                                  ? liveBrowsing
+                                    ? "From your PeerTube instance"
+                                    : "From the demo library"
                                   : "Your videos"}
                         {!isDiscover && (
                           <span className="small-count">{feed.length}</span>
                         )}
                       </h2>
                       {isDiscover && (
-                        <p>A few things we think you’ll find interesting.</p>
+                        <p>
+                          {liveBrowsing
+                            ? "Published by creators on your selected instance."
+                            : "A few things we think you’ll find interesting."}
+                        </p>
                       )}
                     </div>
                     {page === "History" && history.length > 0 ? (
@@ -1005,7 +1064,7 @@ export default function App() {
                       className="category-bar"
                       aria-label="Filter by category"
                     >
-                      {categories.map((cat) => (
+                      {visibleCategories.map((cat) => (
                         <button
                           key={cat}
                           className={
@@ -1020,10 +1079,57 @@ export default function App() {
                       <span className="category-fade" />
                     </div>
                   )}
-                  {feed.length > 0 ? (
+                  {liveBrowsing &&
+                  liveFeed.loading &&
+                  liveFeed.videos.length === 0 ? (
+                    <div className="connection-state" role="status">
+                      <LoaderCircle className="spinning" size={28} />
+                      <h3>A wider world is on its way.</h3>
+                      <p>Connecting to {getInstance(source.instance).name}…</p>
+                    </div>
+                  ) : liveBrowsing && liveFeed.error && !liveFeed.pageError ? (
+                    <div className="connection-state" role="alert">
+                      <Radio size={30} />
+                      <h3>We couldn’t load this feed.</h3>
+                      <p>{liveFeed.error}</p>
+                      <div>
+                        <button
+                          className="primary-button"
+                          onClick={liveFeed.retry}
+                        >
+                          <RotateCcw size={14} />
+                          Retry connection
+                        </button>
+                        <button
+                          className="secondary-button"
+                          onClick={() => chooseSource("demo")}
+                        >
+                          Use offline demo
+                        </button>
+                      </div>
+                    </div>
+                  ) : feed.length > 0 ? (
                     <div className="video-grid">
                       {feed.map((video) => (
-                        <VideoCard key={video.id} video={video} />
+                        <VideoCard
+                          key={video.id}
+                          video={video}
+                          isHistory={page === "History"}
+                          isSaved={saved.includes(video.id)}
+                          menuOpen={menu === video.id}
+                          onPlay={play}
+                          onToggleSave={toggleSave}
+                          onQueue={enqueue}
+                          onSavePlaylist={(v) => {
+                            remember(v);
+                            setAddToPlaylist(v);
+                            setMenu(null);
+                          }}
+                          onDownload={downloadSample}
+                          onToggleMenu={() =>
+                            setMenu(menu === video.id ? null : video.id)
+                          }
+                        />
                       ))}
                     </div>
                   ) : playlistResults.length > 0 ||
@@ -1047,7 +1153,9 @@ export default function App() {
                       </h3>
                       <p>
                         {page === "Search"
-                          ? "Try “nature”, “Tokyo”, or a creator’s name. This preview searches a small offline library."
+                          ? liveBrowsing
+                            ? "No matching videos on this instance. Try a different search or choose another instance in Source settings."
+                            : "Try “nature”, “Tokyo”, or a creator’s name. This preview searches a small offline library."
                           : page === "Downloads"
                             ? "Open a video’s menu to download the playable demo clip."
                             : page === "History"
@@ -1067,6 +1175,43 @@ export default function App() {
                         <ArrowRight size={15} />
                       </button>
                     </div>
+                  )}
+                  {liveBrowsing && liveFeed.pageError && (
+                    <div className="pagination-error" role="alert">
+                      <p>{liveFeed.error}</p>
+                      <button className="text-button" onClick={liveFeed.retry}>
+                        Retry loading more
+                      </button>
+                    </div>
+                  )}
+                  {liveBrowsing &&
+                    liveFeed.nextStart !== null &&
+                    !liveFeed.pageError && (
+                      <div className="load-more">
+                        <span>
+                          Showing {liveFeed.videos.length} of {liveFeed.total}{" "}
+                          videos
+                        </span>
+                        <button
+                          className="secondary-button"
+                          disabled={liveFeed.loading}
+                          onClick={liveFeed.loadMore}
+                        >
+                          {liveFeed.loading ? (
+                            <LoaderCircle className="spinning" size={15} />
+                          ) : (
+                            <Plus size={15} />
+                          )}
+                          {liveFeed.loading ? "Loading…" : "Load more videos"}
+                        </button>
+                      </div>
+                    )}
+                  {page === "Subscriptions" && catalog.length > 0 && (
+                    <p className="library-disclosure">
+                      Subscriptions are saved locally. This feed shows
+                      previously discovered videos, not a synchronized account
+                      feed.
+                    </p>
                   )}
                 </section>
               </>
@@ -1091,10 +1236,16 @@ export default function App() {
         <div className="statusbar">
           <span>
             <span className="status-dot" />
-            All good. You’re in control.
+            {source.provider === "demo"
+              ? "All good. You’re in control."
+              : liveFeed.error && liveBrowsing
+                ? "Instance unavailable · Your library is still here"
+                : liveFeed.loading && liveBrowsing
+                  ? "Connecting to your PeerTube instance…"
+                  : "PeerTube selected · Your library stays local"}
           </span>
           <span>
-            Independent community preview <span>·</span> v0.1.0{" "}
+            Independent community preview <span>·</span> v0.2.0{" "}
             <Monitor size={12} />
           </span>
         </div>
@@ -1122,61 +1273,47 @@ export default function App() {
         >
           <div className="player-layout">
             <div className="player-main">
-              <div className="video-container">
-                <video
-                  key={player.id}
-                  ref={videoRef}
-                  controls
-                  autoPlay
-                  poster={image(player.image)}
-                  src={sampleUrl}
-                  onPlay={() => setPlaying(true)}
-                  onPause={() => setPlaying(false)}
-                  onEnded={() => {
-                    if (prefs.autoplay && queue.length) {
-                      const next = videos.find((v) => v.id === queue[0]);
-                      setQueue((q) => q.slice(1));
-                      if (next) play(next);
-                    }
-                  }}
-                  onError={() =>
-                    notify(
-                      "The local demo clip could not be played in this browser.",
-                    )
+              <PlaybackVideo
+                key={player.id}
+                video={player}
+                videoRef={videoRef}
+                onPlay={() => setPlaying(true)}
+                onPause={() => setPlaying(false)}
+                onEnded={() => {
+                  if (prefs.autoplay && queue.length) {
+                    const next = allVideos.find((v) => v.id === queue[0]);
+                    setQueue((q) => q.slice(1));
+                    if (next) play(next);
                   }
-                />
-                <span className="sample-label">DEMO PLAYBACK</span>
-              </div>
-              <div className="demo-notice">
-                <ShieldCheck size={15} />
-                <p>
-                  You’re watching <strong>Big Buck Bunny</strong>, a local
-                  sample clip. The selected video’s live stream is not
-                  connected.
-                </p>
-              </div>
+                }}
+              />
               <h2 className="player-title">{player.title}</h2>
               <div className="player-channel">
                 <Avatar initials={player.initials} color={player.color} />
                 <div>
                   <strong>{player.channel}</strong>
-                  <span>{player.views} views · Demo metadata</span>
+                  <span>
+                    {player.views} views ·{" "}
+                    {player.source
+                      ? getInstance(player.source.instance).name
+                      : "Demo metadata"}
+                  </span>
                 </div>
                 <button
                   className={
-                    subscriptions.includes(player.channel)
+                    subscriptions.includes(channelKey(player))
                       ? "subscribed-button"
                       : "subscribe-button"
                   }
                   onClick={() =>
                     setSubscriptions((s) =>
-                      s.includes(player.channel)
-                        ? s.filter((n) => n !== player.channel)
-                        : [...s, player.channel],
+                      s.includes(channelKey(player))
+                        ? s.filter((n) => n !== channelKey(player))
+                        : [...s, channelKey(player)],
                     )
                   }
                 >
-                  {subscriptions.includes(player.channel)
+                  {subscriptions.includes(channelKey(player))
                     ? "Subscribed"
                     : "Subscribe"}
                 </button>
@@ -1190,13 +1327,18 @@ export default function App() {
                   )}
                   {saved.includes(player.id) ? "Saved" : "Watch later"}
                 </button>
-                <button onClick={() => setAddToPlaylist(player)}>
+                <button
+                  onClick={() => {
+                    remember(player);
+                    setAddToPlaylist(player);
+                  }}
+                >
                   <ListPlus size={16} />
                   Save to playlist
                 </button>
                 <button onClick={() => downloadSample(player)}>
                   <Download size={16} />
-                  Demo clip
+                  {player.source ? "Downloads unavailable" : "Demo clip"}
                 </button>
                 <button
                   className="pip-button"
@@ -1230,7 +1372,7 @@ export default function App() {
               </div>
               {queue.length ? (
                 queue.map((id, i) => {
-                  const v = videos.find((item) => item.id === id);
+                  const v = allVideos.find((item) => item.id === id);
                   return (
                     v && (
                       <div className="queue-item" key={`${id}-${i}`}>
@@ -1267,7 +1409,7 @@ export default function App() {
                 </div>
               )}
               <h4>A good next watch</h4>
-              {videos
+              {(player.source ? allVideos.filter((v) => v.source) : videos)
                 .filter((v) => v.id !== player.id && !queue.includes(v.id))
                 .slice(0, 3)
                 .map((v) => (
@@ -1303,12 +1445,22 @@ export default function App() {
           <div className="player-bottom">
             <span>
               <Volume2 size={14} />
-              Local sample · CC BY 3.0 · Blender Foundation
+              {player.source
+                ? `PeerTube · ${getInstance(player.source.instance).name} · Direct HTTPS`
+                : "Local sample · CC BY 3.0 · Blender Foundation"}
             </span>
             <div>
               <button
                 className="icon-button"
-                aria-label={playing ? "Pause demo" : "Play demo"}
+                aria-label={
+                  playing
+                    ? player.source
+                      ? "Pause video"
+                      : "Pause demo"
+                    : player.source
+                      ? "Play video"
+                      : "Play demo"
+                }
                 onClick={() => {
                   if (videoRef.current?.paused)
                     videoRef.current
@@ -1326,7 +1478,7 @@ export default function App() {
                 aria-label="Play next in queue"
                 disabled={!queue.length}
                 onClick={() => {
-                  const next = videos.find((v) => v.id === queue[0]);
+                  const next = allVideos.find((v) => v.id === queue[0]);
                   setQueue((q) => q.slice(1));
                   if (next) play(next);
                 }}
@@ -1434,6 +1586,41 @@ export default function App() {
           <p className="modal-intro">
             Little adjustments, a more comfortable space.
           </p>
+          <div className="source-settings">
+            <label htmlFor="source-provider">Media source</label>
+            <select
+              id="source-provider"
+              value={source.provider}
+              onChange={(e) =>
+                chooseSource(e.target.value as SourcePreferences["provider"])
+              }
+            >
+              <option value="demo">YouTube · Offline demo</option>
+              <option value="peertube">PeerTube · Live videos</option>
+            </select>
+            <label htmlFor="source-instance">PeerTube instance</label>
+            <select
+              id="source-instance"
+              value={source.instance}
+              onChange={(e) => {
+                const instance = getInstance(e.target.value);
+                setSource((current) => ({ ...current, instance: instance.id }));
+                setCategory("All");
+              }}
+            >
+              {PEERTUBE_INSTANCES.map((i) => (
+                <option key={i.id} value={i.id}>
+                  {i.name} — {i.origin}
+                </option>
+              ))}
+            </select>
+            <p>
+              Live mode contacts this public server. It can see your IP address,
+              searches, and video requests. No account is used. Browser access
+              depends on the instance’s CORS policy; the Windows app uses a
+              restricted native API bridge.
+            </p>
+          </div>
           <div className="setting-row">
             <div>
               <strong>Evening mode</strong>
@@ -1483,7 +1670,8 @@ export default function App() {
             <h3>Your data stays yours.</h3>
             <p>
               History, subscriptions, playlists, and preferences are stored
-              locally. No account. No analytics.
+              locally. No account. No analytics. In live mode, your chosen media
+              server receives network requests.
             </p>
             <button
               className="secondary-button"
@@ -1498,6 +1686,8 @@ export default function App() {
                         playlists,
                         downloads,
                         preferences: prefs,
+                        source,
+                        catalog,
                       },
                       null,
                       2,
@@ -1559,10 +1749,12 @@ export default function App() {
           <div className="about-note">
             <strong>A work in progress, not an official release.</strong>
             <p>
-              This app is not affiliated with Team NewPipe. The current preview
-              uses illustrative metadata and a local Big Buck Bunny sample; live
-              search, extraction, and service downloads are not implemented.
-              NewPipe is a registered trademark of its respective owner.
+              This app is not affiliated with Team NewPipe. PeerTube mode uses a
+              public instance for real search and direct MP4/HLS playback.
+              YouTube remains an illustrative demo using a local Big Buck Bunny
+              clip. YouTube extraction and live-service downloads are not
+              implemented. NewPipe is a registered trademark of its respective
+              owner.
             </p>
           </div>
           <a

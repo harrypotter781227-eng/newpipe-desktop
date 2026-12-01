@@ -5,7 +5,8 @@ export default defineConfig({
   fullyParallel: true,
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 2 : 0,
-  workers: 2,
+  // Serverless Chromium builds can share process-global resources across launches.
+  workers: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH ? 1 : 2,
   reporter: "list",
   use: {
     baseURL: "http://localhost:5173",

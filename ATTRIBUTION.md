@@ -10,7 +10,7 @@ This independent interface was written from scratch, referencing the features an
 
 ## Preview photographs
 
-The following photographs were retrieved using image search for this visual prototype and compressed to WebP. The source URLs below identify the retrieved references, not a grant of redistribution rights. Replace imagery or obtain and verify appropriate licenses before any public or commercial distribution. Creator/channel names, view counts, titles, and other feed metadata are illustrative; they are not live results, endorsements, or links to actual videos.
+The following photographs were retrieved using image search for this visual prototype and compressed to WebP. The source URLs below identify the retrieved references, not a grant of redistribution rights. Replace imagery or obtain and verify appropriate licenses before any public or commercial distribution. In the offline demo source, creator/channel names, view counts, titles, and other feed metadata are illustrative; they are not live results, endorsements, or links to actual videos. This statement does not apply to records fetched from the live PeerTube source.
 
 | Local image       | Retrieved source                                                                                                                                                                        |
 | ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -24,3 +24,9 @@ The following photographs were retrieved using image search for this visual prot
 | alps.webp         | https://unsplash.com/photos/forest-and-mountain-range-landscape-in-in-eastern-dolomites-italy-europe-beautiful-nature-scenery-hiking-activity-and-scenic-travel-destination-cXgufUAfOMo |
 
 Fonts: DM Sans and Manrope via Fontsource (SIL Open Font License). Icons: Lucide (ISC license).
+
+## PeerTube integration and player
+
+The provider was implemented against the public [PeerTube OpenAPI specification](https://github.com/Chocobozzz/PeerTube/blob/develop/support/doc/api/openapi.yaml). No PeerTube application code is bundled. TILvids and Framatube are independent third-party services, not sponsors or operators of this app. Live video metadata, thumbnails, and content remain subject to their creators' rights and licenses; displaying a record is not a license to redistribute its content.
+
+HLS playback uses [hls.js](https://github.com/video-dev/hls.js), distributed under the Apache License 2.0. Its package license/notices are included in the dependency distribution. No WebTorrent or other P2P client is used.
