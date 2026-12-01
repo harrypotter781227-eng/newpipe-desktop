@@ -59,7 +59,11 @@ export default function VideoCard({
         <span className="hover-play">
           <Play size={24} fill="currentColor" />
         </span>
-        {video.source && <span className="source-tag">PeerTube</span>}
+        {video.source && (
+          <span className="source-tag">
+            {video.source.kind === "youtube" ? "YouTube" : "PeerTube"}
+          </span>
+        )}
         <span className="duration">{video.duration}</span>
         {isHistory && <span className="history-progress" />}
       </button>

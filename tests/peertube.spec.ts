@@ -85,7 +85,7 @@ async function selectDemo(page: Page) {
   await page.getByRole("button", { name: "Media source", exact: true }).click();
   await page
     .locator(".service-dropdown button")
-    .filter({ hasText: "YouTube" })
+    .filter({ hasText: "Offline demo" })
     .click();
 }
 

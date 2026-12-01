@@ -45,6 +45,9 @@ import type { Video } from "./data";
 import { PEERTUBE_INSTANCES, getInstance } from "../shared/peertube-policy.mjs";
 import { channelKey } from "./providers/peertube";
 import { usePeerTubeFeed } from "./hooks/usePeerTubeFeed";
+import { useYouTubeFeed } from "./hooks/useYouTubeFeed";
+import { mediaSourceName } from "./providers/media";
+import YouTubeSetup from "./components/YouTubeSetup";
 import { isRemoteCatalog, isSourcePreferences, mergeCatalog } from "./library";
 import type { SourcePreferences } from "./library";
 import PlaybackVideo from "./components/PlaybackVideo";
@@ -154,20 +157,35 @@ export default function App() {
     isRemoteCatalog,
   );
   const liveBrowsing =
-    source.provider === "peertube" &&
+    source.provider !== "demo" &&
     ["Discover", "Trending", "Search"].includes(page);
+  const youtubeLanding =
+    source.provider === "youtube" && ["Discover", "Trending"].includes(page);
+  const liveSourceName =
+    source.provider === "youtube"
+      ? "YouTube"
+      : getInstance(source.instance).name;
+  const [extractorRevision, setExtractorRevision] = useState(0);
   const [category, setCategory] = useState("All");
   const [input, setInput] = useState("");
   const [query, setQuery] = useState("");
-  const liveFeed = usePeerTubeFeed(
-    liveBrowsing,
+  const peerFeed = usePeerTubeFeed(
+    liveBrowsing && source.provider === "peertube",
     source.instance,
     page === "Search" ? "search" : page === "Trending" ? "trending" : "browse",
     query,
   );
+  const youtubeFeed = useYouTubeFeed(
+    source.provider === "youtube" && page === "Search" && !!query.trim(),
+    query,
+    extractorRevision,
+  );
+  const liveFeed = source.provider === "youtube" ? youtubeFeed : peerFeed;
   const allVideos = [
     ...new Map(
-      [...videos, ...catalog, ...liveFeed.videos].map((v) => [v.id, v]),
+      [...videos, ...catalog, ...peerFeed.videos, ...youtubeFeed.videos].map(
+        (v) => [v.id, v],
+      ),
     ).values(),
   ];
   const channelEntries = [
@@ -181,7 +199,7 @@ export default function App() {
             key: channelKey(v),
             initials: v.initials,
             color: v.color,
-            detail: `${getInstance(v.source!.instance).name} · Previously discovered`,
+            detail: `${mediaSourceName(v)} · Previously discovered`,
           })),
       ].map((c) => [c.key, c]),
     ).values(),
@@ -320,7 +338,7 @@ export default function App() {
   const downloadSample = (video: Video) => {
     if (video.source) {
       notify(
-        "PeerTube downloads are not implemented yet. No sample will be downloaded.",
+        `${video.source.kind === "youtube" ? "YouTube" : "PeerTube"} downloads are not implemented yet. No sample will be downloaded.`,
       );
       setMenu(null);
       return;
@@ -356,7 +374,9 @@ export default function App() {
       : [];
   let feed = ["Discover", "Trending", "Search"].includes(page)
     ? liveBrowsing
-      ? [...liveFeed.videos]
+      ? youtubeLanding
+        ? []
+        : [...liveFeed.videos]
       : [...videos]
     : [...allVideos];
   if (page === "Trending" && !liveBrowsing)
@@ -396,7 +416,9 @@ export default function App() {
         : page;
   const subtitles: Record<string, string> = {
     Discover: liveBrowsing
-      ? `Independent videos, directly from ${getInstance(source.instance).name}.`
+      ? source.provider === "youtube"
+        ? "Search public videos or paste a YouTube link. Optional Windows tools required."
+        : `Independent videos, directly from ${liveSourceName}.`
       : "Follow your curiosity. Find your next favorite.",
     Trending: "A little of what the world is watching.",
     Subscriptions: "Good things, from the creators you choose.",
@@ -406,7 +428,9 @@ export default function App() {
     Playlists: "Little collections. Endless possibilities.",
     Playlist: `${feed.length} videos · A collection for you`,
     Search: liveBrowsing
-      ? `${liveFeed.total} results on ${getInstance(source.instance).name}`
+      ? source.provider === "youtube"
+        ? `${liveFeed.videos.length} results returned · YouTube · Up to 12 per search`
+        : `${liveFeed.total} results on ${liveSourceName}`
       : `${feed.length} videos in your offline library`,
   };
   const navItems = [
@@ -633,7 +657,7 @@ export default function App() {
                 }
                 aria-expanded={popover === "services"}
               >
-                {source.provider === "demo" ? (
+                {source.provider !== "peertube" ? (
                   <span className="youtube-icon">
                     <Play size={11} fill="currentColor" />
                   </span>
@@ -642,7 +666,7 @@ export default function App() {
                     <Play size={12} fill="currentColor" />
                   </span>
                 )}
-                {source.provider === "demo" ? "YouTube" : "PeerTube"}
+                {source.provider === "peertube" ? "PeerTube" : "YouTube"}
                 <ChevronDown size={13} />
               </button>
               {popover === "services" && (
@@ -657,6 +681,15 @@ export default function App() {
                     </span>
                     {source.provider === "demo" && <Check size={15} />}
                   </button>
+                  <button onClick={() => chooseSource("youtube")}>
+                    <span className="youtube-icon">
+                      <Play size={10} fill="currentColor" />
+                    </span>
+                    <span>
+                      YouTube<small>Live · Windows tools</small>
+                    </span>
+                    {source.provider === "youtube" && <Check size={15} />}
+                  </button>
                   <button onClick={() => chooseSource("peertube")}>
                     <span className="peertube-icon">
                       <Play size={11} fill="currentColor" />
@@ -668,8 +701,8 @@ export default function App() {
                     {source.provider === "peertube" && <Check size={15} />}
                   </button>
                   <p>
-                    PeerTube connects to a public instance. Your searches and IP
-                    address are visible to that server.
+                    Live sources receive your searches and IP address. YouTube
+                    requires optional, trusted Windows tools.
                   </p>
                   <button
                     onClick={() => {
@@ -737,7 +770,7 @@ export default function App() {
                 title={
                   source.provider === "demo"
                     ? "Illustrative offline catalog. Switch the media source for live PeerTube videos."
-                    : "Your chosen PeerTube instance receives your searches and playback requests."
+                    : "Live providers receive network requests. YouTube uses explicitly approved external Windows tools."
                 }
               >
                 <span />
@@ -745,7 +778,9 @@ export default function App() {
                   ? "Local library"
                   : source.provider === "demo"
                     ? "Offline demo"
-                    : `PeerTube · ${getInstance(source.instance).name}`}
+                    : source.provider === "youtube"
+                      ? "YouTube · Windows"
+                      : `PeerTube · ${liveSourceName}`}
               </div>
             </div>
             {isDiscover && source.provider === "demo" && (
@@ -1008,7 +1043,9 @@ export default function App() {
                                 ? "Worth a watch"
                                 : page === "Search"
                                   ? liveBrowsing
-                                    ? "From your PeerTube instance"
+                                    ? source.provider === "youtube"
+                                      ? "From your YouTube search"
+                                      : "From your PeerTube instance"
                                     : "From the demo library"
                                   : "Your videos"}
                         {!isDiscover && (
@@ -1018,7 +1055,9 @@ export default function App() {
                       {isDiscover && (
                         <p>
                           {liveBrowsing
-                            ? "Published by creators on your selected instance."
+                            ? source.provider === "youtube"
+                              ? "Public videos via your trusted desktop extractor."
+                              : "Published by creators on your selected instance."
                             : "A few things we think you’ll find interesting."}
                         </p>
                       )}
@@ -1059,33 +1098,60 @@ export default function App() {
                     "History",
                     "Watch later",
                     "Playlist",
-                  ].includes(page) && (
-                    <div
-                      className="category-bar"
-                      aria-label="Filter by category"
-                    >
-                      {visibleCategories.map((cat) => (
-                        <button
-                          key={cat}
-                          className={
-                            category === cat ? "category active" : "category"
-                          }
-                          onClick={() => setCategory(cat)}
-                        >
-                          {cat === "All" && <Compass size={13} />}
-                          {cat}
-                        </button>
-                      ))}
-                      <span className="category-fade" />
+                  ].includes(page) &&
+                    !youtubeLanding && (
+                      <div
+                        className="category-bar"
+                        aria-label="Filter by category"
+                      >
+                        {visibleCategories.map((cat) => (
+                          <button
+                            key={cat}
+                            className={
+                              category === cat ? "category active" : "category"
+                            }
+                            onClick={() => setCategory(cat)}
+                          >
+                            {cat === "All" && <Compass size={13} />}
+                            {cat}
+                          </button>
+                        ))}
+                        <span className="category-fade" />
+                      </div>
+                    )}
+                  {youtubeLanding ? (
+                    <div className="connection-state youtube-intro">
+                      <Search size={30} />
+                      <h3>
+                        {page === "Trending"
+                          ? "YouTube trending is not connected."
+                          : "A new window into YouTube."}
+                      </h3>
+                      <p>
+                        Enter search words or paste a supported HTTPS YouTube
+                        video link above. Live YouTube runs only in the Windows
+                        app using approved yt-dlp and Deno tools. No account or
+                        browser cookies are used.
+                      </p>
+                      <button
+                        className="primary-button"
+                        onClick={() => setSettings(true)}
+                      >
+                        <Settings2 size={14} />
+                        Set up YouTube tools
+                      </button>
                     </div>
-                  )}
-                  {liveBrowsing &&
-                  liveFeed.loading &&
-                  liveFeed.videos.length === 0 ? (
+                  ) : liveBrowsing &&
+                    liveFeed.loading &&
+                    liveFeed.videos.length === 0 ? (
                     <div className="connection-state" role="status">
                       <LoaderCircle className="spinning" size={28} />
                       <h3>A wider world is on its way.</h3>
-                      <p>Connecting to {getInstance(source.instance).name}…</p>
+                      <p>
+                        {source.provider === "youtube"
+                          ? "Running your trusted YouTube extractor…"
+                          : `Connecting to ${liveSourceName}…`}
+                      </p>
                     </div>
                   ) : liveBrowsing && liveFeed.error && !liveFeed.pageError ? (
                     <div className="connection-state" role="alert">
@@ -1100,6 +1166,15 @@ export default function App() {
                           <RotateCcw size={14} />
                           Retry connection
                         </button>
+                        {source.provider === "youtube" && (
+                          <button
+                            className="secondary-button"
+                            onClick={() => setSettings(true)}
+                          >
+                            <Settings2 size={14} />
+                            Set up YouTube tools
+                          </button>
+                        )}
                         <button
                           className="secondary-button"
                           onClick={() => chooseSource("demo")}
@@ -1154,7 +1229,9 @@ export default function App() {
                       <p>
                         {page === "Search"
                           ? liveBrowsing
-                            ? "No matching videos on this instance. Try a different search or choose another instance in Source settings."
+                            ? source.provider === "youtube"
+                              ? "No public unrestricted videos were returned. Try different search words."
+                              : "No matching videos on this instance. Try a different search or choose another instance in Source settings."
                             : "Try “nature”, “Tokyo”, or a creator’s name. This preview searches a small offline library."
                           : page === "Downloads"
                             ? "Open a video’s menu to download the playable demo clip."
@@ -1241,11 +1318,13 @@ export default function App() {
               : liveFeed.error && liveBrowsing
                 ? "Instance unavailable · Your library is still here"
                 : liveFeed.loading && liveBrowsing
-                  ? "Connecting to your PeerTube instance…"
-                  : "PeerTube selected · Your library stays local"}
+                  ? source.provider === "youtube"
+                    ? "Running the YouTube extractor…"
+                    : "Connecting to your PeerTube instance…"
+                  : `${source.provider === "youtube" ? "YouTube" : "PeerTube"} selected · Your library stays local`}
           </span>
           <span>
-            Independent community preview <span>·</span> v0.2.0{" "}
+            Independent community preview <span>·</span> v0.3.0{" "}
             <Monitor size={12} />
           </span>
         </div>
@@ -1294,9 +1373,7 @@ export default function App() {
                   <strong>{player.channel}</strong>
                   <span>
                     {player.views} views ·{" "}
-                    {player.source
-                      ? getInstance(player.source.instance).name
-                      : "Demo metadata"}
+                    {player.source ? mediaSourceName(player) : "Demo metadata"}
                   </span>
                 </div>
                 <button
@@ -1446,7 +1523,7 @@ export default function App() {
             <span>
               <Volume2 size={14} />
               {player.source
-                ? `PeerTube · ${getInstance(player.source.instance).name} · Direct HTTPS`
+                ? `${mediaSourceName(player)} · Direct HTTPS`
                 : "Local sample · CC BY 3.0 · Blender Foundation"}
             </span>
             <div>
@@ -1597,6 +1674,7 @@ export default function App() {
             >
               <option value="demo">YouTube · Offline demo</option>
               <option value="peertube">PeerTube · Live videos</option>
+              <option value="youtube">YouTube · Live (Windows tools)</option>
             </select>
             <label htmlFor="source-instance">PeerTube instance</label>
             <select
@@ -1621,6 +1699,7 @@ export default function App() {
               restricted native API bridge.
             </p>
           </div>
+          <YouTubeSetup onChange={() => setExtractorRevision((r) => r + 1)} />
           <div className="setting-row">
             <div>
               <strong>Evening mode</strong>
@@ -1750,11 +1829,12 @@ export default function App() {
             <strong>A work in progress, not an official release.</strong>
             <p>
               This app is not affiliated with Team NewPipe. PeerTube mode uses a
-              public instance for real search and direct MP4/HLS playback.
-              YouTube remains an illustrative demo using a local Big Buck Bunny
-              clip. YouTube extraction and live-service downloads are not
-              implemented. NewPipe is a registered trademark of its respective
-              owner.
+              public instance for real search and direct MP4/HLS playback. The
+              offline demo uses a local Big Buck Bunny clip. Live YouTube search
+              and compatible streams require explicitly approved external
+              Windows tools; it does not support sign-in or restricted videos.
+              Live-service downloads and DASH merging are not implemented.
+              NewPipe is a registered trademark of its respective owner.
             </p>
           </div>
           <a
